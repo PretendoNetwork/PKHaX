@@ -10,8 +10,10 @@ namespace PKHaX {
 
 			PKHaXOptions pkhaxOptions = PKHaXOptions.Read(builder.Configuration);
 
-			builder.Services.AddSingleton(Options.Create(pkhaxOptions));
-			builder.Services.AddSingleton<Certificate>();
+			IOptions<PKHaXOptions> options = Options.Create(pkhaxOptions);
+
+			builder.Services.AddSingleton(options);
+			builder.Services.AddSingleton(new Certificate(options));
 
 			string prefix = string.Format("{0}://*:{1}/", protocol, pkhaxOptions.Port);
 
@@ -20,8 +22,6 @@ namespace PKHaX {
 			builder.Logging.SetMinimumLevel(LogLevel.Warning);
 
 			WebApplication app = builder.Build();
-
-			app.Services.AddSignleton(new Certificate());
 
 			app.Use(async (context, next) => {
 				await next();
