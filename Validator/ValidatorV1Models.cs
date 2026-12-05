@@ -10,7 +10,14 @@ namespace PKHaX {
 		Unknown2 = 2, // * Seen in `DllGts.cro`
 		PSSTrade = 3,
 		Battle = 4,
-		BattleVideo = 5
+		BattleVideo = 5,
+		PSSTradeORAS = 8,
+		BattleORAS = 9
+	}
+
+	public enum ValidatorV1ClientGame {
+		XY,
+		ORAS
 	}
 
 	public sealed class ValidatorV1ValidateRequest {

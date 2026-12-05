@@ -10,12 +10,14 @@ namespace PKHaX {
 			using var ms = new MemoryStream();
 			await context.Request.Body.CopyToAsync(ms);
 
-			byte[] responseData = Handle(ms.GetBuffer().AsMemory(0, (int)ms.Length), certificate);
+			ValidatorV1ClientGame clientGame = context.Request.Query["c"] == "1" ? ValidatorV1ClientGame.ORAS : ValidatorV1ClientGame.XY;
+
+			byte[] responseData = Handle(ms.GetBuffer().AsMemory(0, (int)ms.Length), certificate, clientGame);
 
 			await Server.WriteResponse(context, responseData);
 		}
 
-		public static byte[] Handle(ReadOnlyMemory<byte> body, Certificate certificate) {
+		public static byte[] Handle(ReadOnlyMemory<byte> body, Certificate certificate, ValidatorV1ClientGame clientGame) {
 			ValidatorV1ValidateRequest request;
 
 			try {
@@ -39,47 +41,21 @@ namespace PKHaX {
 			// * This name is a guess, game seems to loop over these values when checking if the response is legal or not
 			List<uint> legalityResults = new List<uint>();
 			bool hasInvalid = false;
+			bool kalosRules = !(clientGame == ValidatorV1ClientGame.ORAS && request.PayloadType is ValidatorV1ValidatePayloadType.PSSTradeORAS or ValidatorV1ValidatePayloadType.BattleORAS);
 
-			switch (request.Payload) {
-				case ValidatorV1ValidateExtendedPayload payload:
-					foreach (var entry in payload.Entries) {
-						var encryptedPokemon = entry.EncryptedPokemon;
-						PK6 pokemon = new PK6(encryptedPokemon.ToArray());
-						LegalityAnalysis legalityAnalysis = new LegalityAnalysis(pokemon);
+			IEnumerable<byte[]> encryptedTeam = request.Payload switch {
+				ValidatorV1ValidateExtendedPayload payload => payload.Entries.Select(entry => entry.EncryptedPokemon),
+				ValidatorV1ValidatePayload payload => payload.EncryptedPokemon,
+				_ => throw new InvalidOperationException($"Unhandled payload {request.Payload.GetType()}")
+			};
 
-						if (!legalityAnalysis.Valid) {
-							if (!legalityAnalysis.Parsed) {
-								Console.WriteLine($"WARN: Invalid pokemon: Failed to parse");
-							} else {
-								Console.WriteLine($"WARN: Invalid pokemon: {JsonSerializer.Serialize(legalityAnalysis.Results)}");
-							}
-
-							hasInvalid = true;
-							legalityResults.Add((uint)ValidatorV1ValidateResponseCode.Illegal);
-						} else {
-							legalityResults.Add((uint)ValidatorV1ValidateResponseCode.Legal);
-						}
-					}
-					break;
-				case ValidatorV1ValidatePayload payload:
-					foreach (var encryptedPokemon in payload.EncryptedPokemon) {
-						PK6 pokemon = new PK6(encryptedPokemon.ToArray());
-						LegalityAnalysis legalityAnalysis = new LegalityAnalysis(pokemon);
-
-						if (!legalityAnalysis.Valid) {
-							if (!legalityAnalysis.Parsed) {
-								Console.WriteLine($"WARN: Invalid pokemon: Failed to parse");
-							} else {
-								Console.WriteLine($"WARN: Invalid pokemon: {JsonSerializer.Serialize(legalityAnalysis.Results)}");
-							}
-
-							hasInvalid = true;
-							legalityResults.Add((uint)ValidatorV1ValidateResponseCode.Illegal);
-						} else {
-							legalityResults.Add((uint)ValidatorV1ValidateResponseCode.Legal);
-						}
-					}
-					break;
+			foreach (byte[] encryptedPokemon in encryptedTeam) {
+				if (AllowPokemon(encryptedPokemon, kalosRules)) {
+					legalityResults.Add((uint)ValidatorV1ValidateResponseCode.Legal);
+				} else {
+					hasInvalid = true;
+					legalityResults.Add((uint)ValidatorV1ValidateResponseCode.Illegal);
+				}
 			}
 
 			if (hasInvalid) {
@@ -92,6 +68,31 @@ namespace PKHaX {
 			byte[] signature = certificate.RSA_KEY_PAIR.SignData(body.Slice(request.PayloadOffset).ToArray(), algorithm, padding);
 
 			return CreateResponse(ValidatorV1ValidateResponseCode.Legal, legalityResults, signature);
+		}
+
+		private static bool AllowPokemon(byte[] encryptedPokemon, bool kalosRules) {
+			PK6 pokemon = new PK6(encryptedPokemon.ToArray());
+			LegalityAnalysis legalityAnalysis = new LegalityAnalysis(pokemon);
+
+			if (!legalityAnalysis.Valid) {
+				if (!legalityAnalysis.Parsed) {
+					Console.WriteLine($"WARN: Invalid pokemon: Failed to parse");
+				} else {
+					Console.WriteLine($"WARN: Invalid pokemon: {JsonSerializer.Serialize(legalityAnalysis.Results)}");
+				}
+
+				return false;
+			}
+
+			if (kalosRules) {
+				List<string> issues = XYCompatibility.GetIssues(pokemon);
+
+				if (issues.Count != 0) {
+					return false;
+				}
+			}
+
+			return true;
 		}
 
 		public static byte[] CreateResponse(ValidatorV1ValidateResponseCode responseCode, IReadOnlyList<uint>? legalityResults = null, byte[]? signature = null) {
