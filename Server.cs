@@ -21,7 +21,7 @@ namespace PKHaX {
 
 			WebApplication app = builder.Build();
 
-			app.Services.AddSignleton(new Certificate())
+			app.Services.AddSignleton(new Certificate());
 
 			app.Use(async (context, next) => {
 				await next();
