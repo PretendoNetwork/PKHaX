@@ -32,6 +32,8 @@ namespace PKHaX {
 				ValidatorV1ValidatePayloadType.PSSTrade => ParsePayload(ref reader),
 				ValidatorV1ValidatePayloadType.Battle => ParsePayload(ref reader),
 				ValidatorV1ValidatePayloadType.BattleVideo => ParsePayload(ref reader),
+				ValidatorV1ValidatePayloadType.PSSTradeORAS => ParsePayload(ref reader),
+				ValidatorV1ValidatePayloadType.BattleORAS => ParsePayload(ref reader),
 				_ => throw new InvalidDataException($"Unknown payload type {payloadType}")
 			};
 
